@@ -66,6 +66,7 @@ fn config_language() -> Option<Lang> {
 pub enum Msg {
     PromptBlocked,
     WriteBlocked,
+    ShellBlocked,
     FixAdvice,
     ScanClean,
     ScanFound,
@@ -83,6 +84,9 @@ pub fn t(lang: Lang, msg: Msg) -> &'static str {
 
         (En, WriteBlocked) => "kamae blocked writing a secret to {path}.",
         (Tr, WriteBlocked) => "kamae, {path} dosyasına secret yazılmasını engelledi.",
+
+        (En, ShellBlocked) => "kamae blocked a shell command that contains a secret.",
+        (Tr, ShellBlocked) => "kamae, içinde secret olan bir shell komutunu engelledi.",
 
         (En, FixAdvice) => {
             "Remove the secret and try again. Keep secrets in environment variables or a secrets manager, and refer to them by name."

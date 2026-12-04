@@ -45,7 +45,7 @@ Hook'lar, Claude Code'un kendisinin yapmadığı kontroller için tek ve hızlı
 |---|---|
 | `UserPromptSubmit` | İçinde secret olan prompt'ları engeller (AWS, GitHub, Stripe, `sk-…` anahtarları, private key'ler, JWT'ler, yüksek entropili dizeler) ve hangi kuralın tetiklendiğini söyler. |
 | `PreToolUse` (Write/Edit) | Ajanın dosyalara secret yazmasını engeller. |
-| `PreToolUse` (Bash) | `curl … \| sh` gibi riskli kalıplarda uyarır. Bu sadece bir uyarı — asıl koruma sandbox. |
+| `PreToolUse` (Bash) | İçinde secret olan shell komutlarını engeller (`echo … > dosya`, `curl -H "Authorization: …"`). `'AKIA''…'` gibi tırnaklarla bölünmüş secret'ları da yakalar. `curl … \| sh` gibi riskli kalıplar için uyarılar planlandı; orada asıl koruma sandbox. |
 | `PostToolUse` | Ajanın yaptığı her işlemi yerel bir denetim kaydına yazar (JSONL, `0600`). Hiçbir yere gönderilmez. |
 | `SessionStart` | Profilin hâlâ aktif olduğunu kontrol eder, sandbox kapatıldıysa uyarır. |
 
@@ -59,7 +59,8 @@ Hook'lar, Claude Code'un kendisinin yapmadığı kontroller için tek ve hızlı
 | `UserPromptSubmit` hook'u | ✅ Çalışıyor, test edildi |
 | Write / Edit / MultiEdit / NotebookEdit için `PreToolUse` hook'u | ✅ Çalışıyor, test edildi |
 | İngilizce / Türkçe mesajlar | ✅ Çalışıyor |
-| Bash için `PreToolUse` uyarıları | ⏳ Planlandı |
+| Bash için `PreToolUse` hook'u: secret içeren komutları engelleme | ✅ Çalışıyor, test edildi |
+| Riskli Bash kalıpları için `PreToolUse` uyarıları | ⏳ Planlandı |
 | Denetim kaydı (`PostToolUse`) | ⏳ Planlandı |
 | `SessionStart` profil kontrolü | ⏳ Planlandı |
 | `install` / `doctor` / `log` komutları | ⏳ Planlandı |
@@ -74,6 +75,8 @@ cargo build --release
 ```
 
 Hook'ları şimdiden kullanmak için `kamae` binary'sini `PATH`'ine koy ve [`docs/claude-settings.example.json`](docs/claude-settings.example.json) içindeki hook kayıtlarını `~/.claude/settings.json` dosyana ekle. `kamae install` hazır olduğunda bunu senin yerine yapacak.
+
+**Nerede çalışır:** Terminaldeki Claude Code'da ve Claude masaüstü uygulamasının yerel oturumlarında test edildi. Bulut ve SSH oturumları kendi makinendeki ayarları ve binary'yi okumaz; bu yüzden `kamae` o ortama ayrıca kurulmadıkça orada devrede değildir.
 
 Hook'lar **güvenli tarafta başarısız olur (fail closed)**: `kamae` hook girdisini okuyamazsa işlem sessizce izin verilmek yerine engellenir.
 
@@ -103,6 +106,7 @@ kamae log          # yerel denetim kaydını gösterir
 ### Kapsam dışı (bkz. backlog)
 
 - **Bilinmeyen secret formatları.** Desen ve entropi kontrolleri bazı secret'ları kaçıracaktır. Yakalama oranları test raporunda yayınlanır.
+- **Shell komutlarında kodlanmış ya da çalışma anında oluşturulan secret'lar.** base64/hex ile kodlanmış ya da değişkenlerden çalışma anında birleştirilen bir secret, komut metninde görünmez.
 - **Sandbox kaçışları.** `kamae`, Claude Code'un sandbox'ına (macOS'ta Seatbelt, Linux'ta bubblewrap) dayanır. Bunlardaki bir açığı v1'de `kamae` önleyemez.
 - **Kötü niyetli yerel kullanıcı.** Kendi makinesinde bir kullanıcı ayarları düzenleyip hook'ları kapatabilir. Yerel bir araç bunu engelleyemez.
 

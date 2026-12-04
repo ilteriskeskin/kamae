@@ -88,6 +88,46 @@ fn written_text(tool: &str, input: &Value) -> Option<Vec<String>> {
     }
 }
 
+/// Remove shell quoting and line continuations so that secrets split across
+/// adjacent quoted strings (`"AKIA""IOSF…"`, `'AKIA'\''…'`) are joined back.
+fn normalize_shell(cmd: &str) -> String {
+    cmd.replace("\\\n", "")
+        .chars()
+        .filter(|c| !matches!(c, '"' | '\'' | '\\'))
+        .collect()
+}
+
+/// Scan raw text and its shell-normalized form, de-duplicated.
+fn scan_shell(cmd: &str) -> Vec<Finding> {
+    let mut findings = scanner::scan(cmd);
+    for f in scanner::scan(&normalize_shell(cmd)) {
+        if !findings
+            .iter()
+            .any(|g| g.rule == f.rule && g.preview == f.preview)
+        {
+            findings.push(f);
+        }
+    }
+    findings
+}
+
+fn deny(reason: String) -> Outcome {
+    Outcome {
+        stdout: Some(
+            json!({
+                "hookSpecificOutput": {
+                    "hookEventName": "PreToolUse",
+                    "permissionDecision": "deny",
+                    "permissionDecisionReason": reason
+                }
+            })
+            .to_string(),
+        ),
+        stderr: None,
+        exit_code: 0,
+    }
+}
+
 pub fn pre_tool_use(lang: Lang, input: &str) -> Outcome {
     let Ok(v) = serde_json::from_str::<Value>(input) else {
         return Outcome::fail_closed(lang);
@@ -96,6 +136,23 @@ pub fn pre_tool_use(lang: Lang, input: &str) -> Outcome {
         return Outcome::fail_closed(lang);
     };
     let tool_input = v.get("tool_input").cloned().unwrap_or(Value::Null);
+
+    // Shell commands: a secret in the command line can be written to a file
+    // (`echo … > f`), sent over the network (`curl -H …`) or end up in logs.
+    if matches!(tool, "Bash" | "PowerShell") {
+        let Some(cmd) = tool_input.get("command").and_then(Value::as_str) else {
+            return Outcome::fail_closed(lang);
+        };
+        let findings = scan_shell(cmd);
+        if findings.is_empty() {
+            return Outcome::allow();
+        }
+        return deny(describe(
+            lang,
+            t(lang, Msg::ShellBlocked).to_string(),
+            &findings,
+        ));
+    }
 
     let Some(texts) = written_text(tool, &tool_input) else {
         // Not a file-writing tool: no opinion, normal permission flow continues.
@@ -113,22 +170,7 @@ pub fn pre_tool_use(lang: Lang, input: &str) -> Outcome {
         .and_then(Value::as_str)
         .unwrap_or("?");
     let headline = t(lang, Msg::WriteBlocked).replace("{path}", path);
-    let reason = describe(lang, headline, &findings);
-
-    Outcome {
-        stdout: Some(
-            json!({
-                "hookSpecificOutput": {
-                    "hookEventName": "PreToolUse",
-                    "permissionDecision": "deny",
-                    "permissionDecisionReason": reason
-                }
-            })
-            .to_string(),
-        ),
-        stderr: None,
-        exit_code: 0,
-    }
+    deny(describe(lang, headline, &findings))
 }
 
 #[cfg(test)]
@@ -194,6 +236,57 @@ mod tests {
         })
         .to_string();
         assert!(pre_tool_use(Lang::En, &input).stdout.is_some());
+    }
+
+    fn bash(cmd: &str) -> Outcome {
+        let input = json!({ "tool_name": "Bash", "tool_input": { "command": cmd } }).to_string();
+        pre_tool_use(Lang::En, &input)
+    }
+
+    #[test]
+    fn bash_echo_with_secret_is_denied() {
+        let o = bash(&format!("echo 'AWS_KEY = \"{}\"' > test.py", aws()));
+        assert!(o.stdout.unwrap().contains("deny"));
+    }
+
+    #[test]
+    fn bash_secret_split_across_quotes_is_denied() {
+        let o = bash("echo 'AKIA''IOSFODNN7''EXAMPLE' > test.py");
+        assert!(o.stdout.is_some(), "single-quote split");
+        let o = bash("printf \"%s\" \"AKIA\"\"IOSFODNN7EXAMPLE\" > t.py");
+        assert!(o.stdout.is_some(), "double-quote split");
+        let o = bash("echo AKIAIOSFO\\\nDNN7EXAMPLE");
+        assert!(o.stdout.is_some(), "line continuation split");
+    }
+
+    #[test]
+    fn bash_curl_with_token_is_denied() {
+        let tok = ["ghp_", "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8"].concat();
+        let o = bash(&format!(
+            "curl -H 'Authorization: token {tok}' https://api.github.com/user"
+        ));
+        assert!(o.stdout.is_some());
+    }
+
+    #[test]
+    fn ordinary_bash_is_allowed() {
+        for cmd in [
+            "ls -la",
+            "git log --oneline -5",
+            "cargo test",
+            "echo \"hello world\" > hello.txt",
+            "grep -rn 'TODO' src/",
+        ] {
+            let o = bash(cmd);
+            assert!(o.stdout.is_none(), "{cmd} should be allowed");
+            assert_eq!(o.exit_code, 0);
+        }
+    }
+
+    #[test]
+    fn bash_without_command_fails_closed() {
+        let input = json!({ "tool_name": "Bash", "tool_input": {} }).to_string();
+        assert_eq!(pre_tool_use(Lang::En, &input).exit_code, 2);
     }
 
     #[test]

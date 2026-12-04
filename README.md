@@ -45,7 +45,7 @@ Hooks call a single, fast Rust binary for checks that Claude Code does not do it
 |---|---|
 | `UserPromptSubmit` | Blocks prompts that contain secrets (AWS, GitHub, Stripe, `sk-…` keys, private keys, JWTs, high-entropy strings) and tells you which rule matched. |
 | `PreToolUse` (Write/Edit) | Stops the agent from writing secrets into files. |
-| `PreToolUse` (Bash) | Warns on risky patterns such as `curl … \| sh`. This is a warning only — the sandbox is the real protection. |
+| `PreToolUse` (Bash) | Blocks shell commands that contain a secret (`echo … > file`, `curl -H "Authorization: …"`), including secrets split across quotes like `'AKIA''…'`. Warnings for risky patterns such as `curl … \| sh` are planned; the sandbox is the real protection there. |
 | `PostToolUse` | Writes every agent action to a local audit log (JSONL, `0600`). Never sent anywhere. |
 | `SessionStart` | Checks that the profile is still active and warns if the sandbox was turned off. |
 
@@ -59,7 +59,8 @@ Hooks call a single, fast Rust binary for checks that Claude Code does not do it
 | `UserPromptSubmit` hook | ✅ Working, tested |
 | `PreToolUse` hook for Write / Edit / MultiEdit / NotebookEdit | ✅ Working, tested |
 | English / Turkish messages | ✅ Working |
-| `PreToolUse` warnings for Bash | ⏳ Planned |
+| `PreToolUse` hook for Bash: block commands containing secrets | ✅ Working, tested |
+| `PreToolUse` warnings for risky Bash patterns | ⏳ Planned |
 | Audit log (`PostToolUse`) | ⏳ Planned |
 | `SessionStart` profile check | ⏳ Planned |
 | `install` / `doctor` / `log` commands | ⏳ Planned |
@@ -74,6 +75,8 @@ cargo build --release
 ```
 
 To use the hooks today, put the `kamae` binary on your `PATH` and add the hook entries from [`docs/claude-settings.example.json`](docs/claude-settings.example.json) to `~/.claude/settings.json`. `kamae install` will do this for you once it is ready.
+
+**Where it works:** tested with Claude Code in the terminal and in local sessions of the Claude desktop app. Cloud and SSH sessions do not read the settings and the binary on your own machine, so `kamae` is not active there unless it is installed in that environment too.
 
 Hooks **fail closed**: if `kamae` cannot read the hook input, the action is blocked instead of silently allowed.
 
@@ -103,6 +106,7 @@ kamae log          # view the local audit log
 ### Out of scope (see backlog)
 
 - **Unknown secret formats.** Pattern and entropy checks will miss some secrets. Detection rates are published in the test report.
+- **Encoded or computed secrets in shell commands.** A secret that is base64/hex encoded, or assembled at runtime from variables, is not visible in the command text.
 - **Sandbox escapes.** `kamae` relies on Claude Code's sandbox (Seatbelt on macOS, bubblewrap on Linux). A bug in those is not something `kamae` can prevent in v1.
 - **A malicious local user.** On their own machine, a user can edit settings and disable hooks. A local tool cannot prevent this.
 
