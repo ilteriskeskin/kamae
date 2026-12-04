@@ -10,6 +10,45 @@
 
 ---
 
+## Demo
+
+![kamae demosu: secret içeren bir prompt ve bir shell komutu engelleniyor, sıradan bir komut geçiyor](docs/demo/demo-tr.svg)
+
+<sub>`kamae` binary'sinin gerçek çalıştırmalarından kaydedildi; ona Claude Code'un hook'lara gönderdiği JSON'un aynısı veriliyor. Sadece yazma efekti simüle ediliyor. Yeniden oluşturmak için: [`docs/demo/record.sh`](docs/demo/record.sh).</sub>
+
+`kamae` hook'ları kurulu bir Claude Code oturumunda:
+
+```text
+> bu anahtarı kullan: AKIAIOSFODNN7EXAMPLE
+
+⏺ UserPromptSubmit operation blocked by hook:
+  kamae bu prompt'u engelledi: içinde bir secret var gibi görünüyor.
+    - aws-access-key-id (AKIA…(20))
+  Secret'ı çıkarıp tekrar dene. Secret'ları ortam değişkenlerinde ya da
+  bir secret yöneticisinde tut, onlara isimleriyle referans ver.
+```
+
+Ajan bir secret'ı shell üzerinden yazmaya çalıştığında, tırnaklarla bölünmüş olsa bile:
+
+```text
+$ echo 'AKIA''IOSFODNN7EXAMPLE' > test3.py
+Not run · permission denied
+│ Reason: kamae, içinde secret olan bir shell komutunu engelledi.
+│   - aws-access-key-id (AKIA…(20))
+```
+
+Tarayıcı tek başına da çalışır:
+
+```text
+$ kamae --lang tr scan "postgres://app:Sup3rS3cretPw@db.internal:5432/app"
+1 olası secret bulundu:
+  - connection-string-password (Sup3…(13))
+```
+
+Secret'lar asla tam olarak yazdırılmaz, sadece maskelenmiş bir önizleme gösterilir.
+
+---
+
 ## Neden
 
 Claude Code zaten güçlü güvenlik yapı taşlarıyla geliyor: bir shell sandbox'ı, izin kuralları ve hook'lar. Ama bunların çoğu **varsayılan olarak kapalı** ya da yanlış ayarlanması kolay:
@@ -165,6 +204,10 @@ v1'den sonra planlanan işler, kabaca öncelik sırasıyla.
 - [ ] CI kontrolleri için `kamae doctor --json`.
 
 ---
+
+## Güvenlik
+
+`kamae`'yi atlatmanın bir yolunu ya da bir secret'ı açığa çıkarabilecek bir hata mı buldun? Lütfen gizli olarak bildir — bkz. [SECURITY.md](SECURITY.md).
 
 ## Sorumluluk reddi
 

@@ -10,6 +10,45 @@
 
 ---
 
+## Demo
+
+![kamae demo: a prompt and a shell command containing a secret are blocked, an ordinary command passes](docs/demo/demo-en.svg)
+
+<sub>Recorded from real runs of the `kamae` binary, feeding it the same JSON that Claude Code sends to hooks. Only the typing is simulated. To re-create it: [`docs/demo/record.sh`](docs/demo/record.sh).</sub>
+
+In a Claude Code session, with `kamae` hooks installed:
+
+```text
+> use this key: AKIAIOSFODNN7EXAMPLE
+
+⏺ UserPromptSubmit operation blocked by hook:
+  kamae blocked this prompt: it seems to contain a secret.
+    - aws-access-key-id (AKIA…(20))
+  Remove the secret and try again. Keep secrets in environment variables
+  or a secrets manager, and refer to them by name.
+```
+
+When the agent tries to write a secret through the shell, even split across quotes:
+
+```text
+$ echo 'AKIA''IOSFODNN7EXAMPLE' > test.py
+Not run · permission denied
+│ Reason: kamae blocked a shell command that contains a secret.
+│   - aws-access-key-id (AKIA…(20))
+```
+
+The scanner also works on its own:
+
+```text
+$ kamae scan "postgres://app:Sup3rS3cretPw@db.internal:5432/app"
+1 possible secret(s) found:
+  - connection-string-password (Sup3…(13))
+```
+
+Secrets are never printed in full — only a masked preview.
+
+---
+
 ## Why
 
 Claude Code already ships with strong security building blocks: a shell sandbox, permission rules, and hooks. But most of them are **off by default** or easy to misconfigure:
@@ -165,6 +204,10 @@ Planned work after v1, roughly in order.
 - [ ] `kamae doctor --json` for CI checks.
 
 ---
+
+## Security
+
+Found a way around `kamae`, or a bug that could expose a secret? Please report it privately — see [SECURITY.md](SECURITY.md).
 
 ## Disclaimer
 
